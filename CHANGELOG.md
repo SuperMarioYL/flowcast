@@ -7,6 +7,48 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-19
+
+### Fixed
+- **editor goto parameterization now saves a valid URL template**: the
+  parameterize pill on a `goto` step overwrote `step.url` with a bare
+  `{{key}}` reference, which the schema's URL validation rejects, so Save
+  returned 400 and left the asset untouched. The editor now replaces the
+  parsed URL's host with `{{key}}` while keeping scheme, port, path, query and
+  hash (and defaults the new param to the previous host), so the parameterized
+  step validates and saves. Fill/select parameterization still writes
+  `{{key}}` into `step.value`.
+- **record/replay no longer duplicate interaction-caused navigation**:
+  recording a click that submits a POST form captured the resulting navigation
+  as a trailing `goto`, and replay re-issued an extra GET of the destination
+  while reporting success. `buildSteps` now drops a `goto` that immediately
+  follows a click/fill/select interaction, and replay skips `page.goto` when
+  the page has already reached the substituted URL.
+- **editor Reload re-reads from disk and stale saves are rejected**: `GET
+  /api/asset` served the startup cache, so "Reload from disk" showed stale
+  content and Save could overwrite an external `replay --heal` write. GET now
+  re-reads and validates the file, and Save rejects a changed on-disk signature
+  with HTTP 409 without touching the file.
+- **asset writes are atomic**: `writeFlowAsset` wrote directly over the target
+  with truncation, so a failed or interrupted save could destroy the previous
+  valid `.flow.json`. Writes now go to a sibling temp file, are fsynced and
+  atomically renamed over the target; on failure the temp file is removed and
+  the original asset is left unchanged.
+- **editor Save preserves empty-string parameter defaults**: the page script
+  mapped params with `default: p.default || undefined`, dropping `default: ""`
+  and turning a runnable asset into a missing-parameter error. Defined empty
+  defaults and descriptions are now kept.
+- **malformed heal replies can no longer select candidate 0**:
+  `parseHealChoice` coerced `null`, `""`, `false`, `true` and `[]` with
+  `Number()` into valid-looking indices, so a malformed model answer picked an
+  arbitrary candidate. Only JSON numbers (or strict numeric strings) are
+  accepted; anything else returns null and replay rethrows the original
+  selector miss.
+- **record closes the browser when startup fails**: a failing navigation or
+  context setup left the launched Chromium open and kept the CLI process
+  alive. `record()` now closes the context and browser before rethrowing the
+  original error.
+
 ## [0.9.0] - 2026-11-16
 
 ### Fixed
