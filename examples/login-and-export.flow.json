@@ -1,7 +1,7 @@
 {
   "version": "1",
   "name": "login-and-export",
-  "description": "Log in to a demo site, land on the secure area, and read the success banner. Targets the stable public fixture at the-internet.herokuapp.com so it replays out of the box.",
+  "description": "Log in to the public the-internet.herokuapp.com demo fixture, land on the secure area, and read the success heading. Replaying it needs network access to that fixture; flowcast validate checks it offline.",
   "recordedAt": "2026-06-23T00:00:00.000Z",
   "params": [
     {

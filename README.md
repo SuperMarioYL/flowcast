@@ -9,7 +9,10 @@
 
 **录制、编辑和重放带参数的浏览器流程，用结构化资产保存步骤与定位线索。**
 
-`v0.10.0` · `Node.js 22+` · [Apache-2.0](LICENSE)
+[![Version](https://img.shields.io/badge/version-0.10.0-blue)](https://github.com/SuperMarioYL/flowcast/releases)
+[![Node.js](https://img.shields.io/badge/node-22%2B-339933?logo=node.js&logoColor=white)](https://nodejs.org)
+[![License](https://img.shields.io/badge/license-Apache--2.0-green)](LICENSE)
+[![CI](https://img.shields.io/github/actions/workflow/status/SuperMarioYL/flowcast/ci.yml?branch=main&label=ci)](https://github.com/SuperMarioYL/flowcast/actions/workflows/ci.yml)
 
 [Website](https://flowcast.lei6393.com) · [Demo record](docs/demo-results.json)
 
@@ -59,8 +62,11 @@ node dist/cli.js validate examples/login-and-export.flow.json
 node dist/cli.js record login.flow.json --url https://example.com/login
 node dist/cli.js edit login.flow.json
 node dist/cli.js replay login.flow.json --param account=alice
+node dist/cli.js replay login.flow.json --heal
 ```
-录制时请改用你可访问的实际页面。`--headed` 显示重放窗口；`replay --heal --no-write` 在当前运行内修复而不保存资产。参数必须由资产声明或步骤引用：缺少必要参数、或传入资产未使用的 `--param` 键都会报错。`extract` 指定的属性不存在时该步骤会失败，不会静默返回空值；动作失败会带上步骤 id。
+录制时请改用你可访问的实际页面；`login.flow.json` 是上一步生成的文件。`--headed` 显示重放窗口，`--timeout <ms>` 设置单步超时；`replay --heal` 用你自己的 `FLOWCAST_LLM_API_KEY` 对实时 DOM 重新定位并默认回写资产，`--no-write` 只在当前运行内修复而不保存。参数必须由资产声明或步骤引用：缺少必要参数、或传入资产未使用的 `--param` 键都会报错。`extract` 指定的属性不存在时该步骤会失败，不会静默返回空值；动作失败会带上步骤 id。
+
+编辑器里 `goto` 的 URL 与 `extract` 的属性名都可编辑并参数化：对 `goto` 步骤点击“→ parameterize”会把主机名换成 `{{key}}`（保留协议、端口、路径、查询与片段）并生成有效 URL 模板。录制时紧跟在 `click`/`fill`/`select` 之后的导航不会另存为 `goto` 步骤；重放时页面已在目标 URL 就不再重复导航。编辑器的“Reload from disk”会重新读取磁盘文件，若文件被外部修改，再保存会返回冲突而不是覆盖。
 
 ## 实际 Demo
 
@@ -87,6 +93,8 @@ $ node examples/presentation-demo.mjs
 }
 ```
 
+60 秒演示脚本见 [docs/demo.tape](docs/demo.tape)：它重放仓库自带的 `examples/login-and-export.flow.json`，并演示 `--heal`（需要访问该远端样例站点以及你自己的 LLM key）。
+
 ## 能力与接入
 
 <picture>
@@ -98,11 +106,9 @@ $ node examples/presentation-demo.mjs
 
 正常重放无需模型。record 与 edit 需要交互式浏览器；validate 只检查资产结构与参数。启用 heal 后，页面 DOM 会发送给所配置的 Chat Completions 服务。
 
-
-
 ## 配置
 
-自愈读取 `FLOWCAST_LLM_API_KEY`（或 OPENAI_API_KEY）、`FLOWCAST_LLM_BASE_URL` 与 `FLOWCAST_LLM_MODEL`。步骤可设置 timeoutMs；冗余线索包括 CSS、XPath、role/name、text 与结构位置。示例不含私有凭证；实际资产中的填充值应自行检查。
+自愈读取 `FLOWCAST_LLM_API_KEY`（或 OPENAI_API_KEY）、`FLOWCAST_LLM_BASE_URL` 与 `FLOWCAST_LLM_MODEL`。步骤可设置 timeoutMs；冗余线索包括 CSS、XPath、role/name、text 与结构位置。示例资产只含公开演示凭据，不含私有凭证；实际资产中的填充值应自行检查。
 
 ## 路线图与范围
 
@@ -115,4 +121,4 @@ $ node examples/presentation-demo.mjs
 
 ## 许可证
 
-[Apache-2.0](LICENSE)
+[Apache-2.0](LICENSE) © 2026 SuperMarioYL

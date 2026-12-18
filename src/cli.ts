@@ -3,11 +3,13 @@
  * FlowCast CLI entry point.
  *
  * Subcommands:
- *   record  — capture a human walkthrough into a `.flow.json` asset.
- *   replay  — re-execute it deterministically (zero LLM calls on the happy path).
- *             `--heal` re-locates a drifted selector against the live DOM using
- *             your own LLM API key and writes the repair back into the asset.
- *   edit    — open a local UI to parameterize captured steps and prune them.
+ *   record   — capture a human walkthrough into a `.flow.json` asset.
+ *   replay   — re-execute it deterministically (zero LLM calls on the happy path).
+ *              `--heal` re-locates a drifted selector against the live DOM using
+ *              your own LLM API key and writes the repair back into the asset.
+ *   edit     — open a local UI to parameterize captured steps and prune them.
+ *   validate — parse + validate the asset schema and its parameters without
+ *              launching a browser or calling an LLM (CI-friendly exit code).
  */
 import { Command } from "commander";
 
@@ -33,11 +35,16 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
  * `0` is rejected too: for `--timeout` it insta-fails every step via
  * resolveLocator's `remaining <= 0` budget break.
  */
-function parsePositiveInt(flag: string): (value: string) => number {
+function parsePositiveInt(
+  flag: string,
+  unit: string,
+): (value: string) => number {
   return (value: string): number => {
     const n = Number(value);
     if (!Number.isInteger(n) || n <= 0) {
-      throw new Error(`Invalid ${flag} "${value}": expected a positive integer`);
+      throw new Error(
+        `Invalid ${flag} "${value}": expected a positive integer ${unit}`,
+      );
     }
     return n;
   };
@@ -117,7 +124,7 @@ program
   .option(
     "--timeout <ms>",
     "per-step timeout in milliseconds",
-    parsePositiveInt("--timeout"),
+    parsePositiveInt("--timeout", "number of milliseconds"),
   )
   .option(
     "--heal",

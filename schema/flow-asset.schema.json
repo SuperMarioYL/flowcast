@@ -93,7 +93,11 @@
           "type": "string",
           "enum": ["goto", "click", "fill", "select", "waitFor", "extract"]
         },
-        "url": { "type": "string", "format": "uri" },
+        "url": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Destination URL for a goto step; may contain {{param}} references resolved at replay time."
+        },
         "target": { "$ref": "#/definitions/SelectorBundle" },
         "value": {
           "type": "string",
@@ -108,9 +112,19 @@
       },
       "allOf": [
         {
-          "if": { "properties": { "action": { "const": "goto" } } },
+          "if": {
+            "required": ["action"],
+            "properties": { "action": { "const": "goto" } }
+          },
           "then": { "required": ["url"] },
           "else": { "required": ["target"] }
+        },
+        {
+          "if": {
+            "required": ["action"],
+            "properties": { "action": { "enum": ["fill", "select"] } }
+          },
+          "then": { "required": ["value"] }
         }
       ]
     }

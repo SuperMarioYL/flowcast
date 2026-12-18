@@ -9,7 +9,10 @@
 
 **Record, edit and replay parameterized browser flows with steps and locator clues stored in a structured asset.**
 
-`v0.10.0` · `Node.js 22+` · [Apache-2.0](LICENSE)
+[![Version](https://img.shields.io/badge/version-0.10.0-blue)](https://github.com/SuperMarioYL/flowcast/releases)
+[![Node.js](https://img.shields.io/badge/node-22%2B-339933?logo=node.js&logoColor=white)](https://nodejs.org)
+[![License](https://img.shields.io/badge/license-Apache--2.0-green)](LICENSE)
+[![CI](https://img.shields.io/github/actions/workflow/status/SuperMarioYL/flowcast/ci.yml?branch=main&label=ci)](https://github.com/SuperMarioYL/flowcast/actions/workflows/ci.yml)
 
 [Website](https://flowcast.lei6393.com) · [Demo record](docs/demo-results.json)
 
@@ -59,8 +62,11 @@ node dist/cli.js validate examples/login-and-export.flow.json
 node dist/cli.js record login.flow.json --url https://example.com/login
 node dist/cli.js edit login.flow.json
 node dist/cli.js replay login.flow.json --param account=alice
+node dist/cli.js replay login.flow.json --heal
 ```
-Use an accessible real page for recording. `--headed` shows replay; `replay --heal --no-write` repairs only the current run without saving the asset. Parameters must be declared by the asset or referenced by a step: a missing required value, or a `--param` key the asset does not use, is an error. An `extract` step fails when its attribute is absent instead of silently returning an empty value, and action failures name the step id.
+Use an accessible real page for recording; `login.flow.json` is the file produced in that step. `--headed` shows replay and `--timeout <ms>` sets the per-step timeout. `replay --heal` re-locates against the live DOM with your own `FLOWCAST_LLM_API_KEY` and writes the repair back by default; `--no-write` repairs only the current run without saving. Parameters must be declared by the asset or referenced by a step: a missing required value, or a `--param` key the asset does not use, is an error. An `extract` step fails when its attribute is absent instead of silently returning an empty value, and action failures name the step id.
+
+In the editor, both a `goto` URL and an `extract` attribute name are editable and parameterizable: clicking "→ parameterize" on a `goto` step replaces the host with `{{key}}` while preserving scheme, port, path, query and fragment, producing a valid URL template. Recording does not emit a `goto` step for navigation already caused by the preceding `click`/`fill`/`select`, and replay skips `page.goto` when the page is already at the target URL. "Reload from disk" re-reads the file, and saving a stale snapshot after an external edit returns a conflict instead of overwriting it.
 
 ## Recorded demo
 
@@ -87,6 +93,8 @@ $ node examples/presentation-demo.mjs
 }
 ```
 
+The 60-second recording script is [docs/demo.tape](docs/demo.tape): it replays the bundled `examples/login-and-export.flow.json` and demonstrates `--heal` (it needs network access to that remote fixture and your own LLM key).
+
 ## Capabilities and integration
 
 <picture>
@@ -98,11 +106,9 @@ $ node examples/presentation-demo.mjs
 
 Normal replay needs no model. record and edit use an interactive browser; validate checks asset structure and parameters only. With heal enabled, page DOM is sent to the configured Chat Completions service.
 
-
-
 ## Configuration
 
-Healing reads `FLOWCAST_LLM_API_KEY` (or OPENAI_API_KEY), `FLOWCAST_LLM_BASE_URL` and `FLOWCAST_LLM_MODEL`. Steps accept timeoutMs and redundant CSS, XPath, role/name, text and structural clues. The example contains no private credentials; inspect values in real recorded assets.
+Healing reads `FLOWCAST_LLM_API_KEY` (or OPENAI_API_KEY), `FLOWCAST_LLM_BASE_URL` and `FLOWCAST_LLM_MODEL`. Steps accept timeoutMs and redundant CSS, XPath, role/name, text and structural clues. The example asset contains only public demo credentials, no private secrets; inspect values in real recorded assets.
 
 ## Roadmap and scope
 
@@ -115,4 +121,4 @@ Recording, editing, validation, replay and optional repair are implemented. Host
 
 ## License
 
-[Apache-2.0](LICENSE)
+[Apache-2.0](LICENSE) © 2026 SuperMarioYL
