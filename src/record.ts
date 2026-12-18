@@ -11,7 +11,7 @@
  * I/O shell around it.
  */
 import { chromium } from "playwright";
-import type { Browser } from "playwright";
+import type { Browser, BrowserContext } from "playwright";
 
 import {
   emptyAsset,
@@ -44,15 +44,26 @@ export interface RecordOptions {
  * - assigns stable ids (s1, s2, …);
  * - collapses consecutive `fill` events on the same target into the last value
  *   (typing fires many change events; we want the final value);
- * - drops a redundant leading `goto` that duplicates the very first navigation.
+ * - drops a redundant leading `goto` that duplicates the very first navigation;
+ * - skips a `goto` emitted for a navigation already caused by the immediately
+ *   preceding interaction (click/fill/select). Replaying that interaction
+ *   performs the navigation itself, so keeping the trailing `goto` re-issues
+ *   it (e.g. an extra GET after a POST form submit).
  */
 export function buildSteps(timeline: readonly TimelineEvent[]): Step[] {
   const steps: Step[] = [];
   let counter = 0;
   const nextId = () => `s${++counter}`;
+  let lastWasInteraction = false;
 
   for (const ev of timeline) {
     if (ev.kind === "goto") {
+      // A navigation that follows an interaction is a side effect of that
+      // interaction; replaying the interaction reproduces it. Only the
+      // immediately-following goto is dropped; a later standalone goto stays.
+      const followsInteraction = lastWasInteraction;
+      lastWasInteraction = false;
+      if (followsInteraction) continue;
       const last = steps[steps.length - 1];
       // Collapse duplicate consecutive navigations to the same URL.
       if (last && last.action === "goto" && last.url === ev.url) continue;
@@ -60,6 +71,7 @@ export function buildSteps(timeline: readonly TimelineEvent[]): Step[] {
       continue;
     }
 
+    lastWasInteraction = true;
     if (ev.action === "fill") {
       const last = steps[steps.length - 1];
       const sameTarget =
@@ -182,40 +194,49 @@ export async function record(
     ? await opts.launch()
     : await chromium.launch({ headless: false });
 
-  const context = await browser.newContext();
-  const page = await context.newPage();
+  let context: BrowserContext | undefined;
+  try {
+    context = await browser.newContext();
+    const page = await context.newPage();
 
-  // Receive interaction events from the in-page overlay.
-  await context.exposeBinding(EMIT_BINDING, (_source, payload: string) => {
-    try {
-      const ev = JSON.parse(payload) as CapturedEvent;
-      timeline.push({ kind: "interaction", ...ev });
-    } catch {
-      /* ignore malformed payloads */
+    // Receive interaction events from the in-page overlay.
+    await context.exposeBinding(EMIT_BINDING, (_source, payload: string) => {
+      try {
+        const ev = JSON.parse(payload) as CapturedEvent;
+        timeline.push({ kind: "interaction", ...ev });
+      } catch {
+        /* ignore malformed payloads */
+      }
+    });
+
+    // Inject the overlay into every document (top frame + future navigations).
+    await context.addInitScript({ content: overlayScript(EMIT_BINDING) });
+
+    // Record top-level navigations as `goto` steps.
+    page.on("framenavigated", (frame) => {
+      if (frame !== page.mainFrame()) return;
+      const url = frame.url();
+      if (!url || url === "about:blank") return;
+      timeline.push({ kind: "goto", url });
+    });
+
+    if (opts.startUrl) {
+      await page.goto(opts.startUrl);
     }
-  });
 
-  // Inject the overlay into every document (top frame + future navigations).
-  await context.addInitScript({ content: overlayScript(EMIT_BINDING) });
+    // Wait until the user closes the window (or the context is disposed).
+    await waitForClose(context, browser);
 
-  // Record top-level navigations as `goto` steps.
-  page.on("framenavigated", (frame) => {
-    if (frame !== page.mainFrame()) return;
-    const url = frame.url();
-    if (!url || url === "about:blank") return;
-    timeline.push({ kind: "goto", url });
-  });
-
-  if (opts.startUrl) {
-    await page.goto(opts.startUrl);
+    const asset = assembleAsset(name, timeline);
+    await writeFlowAsset(outPath, asset);
+    return asset;
+  } catch (err) {
+    // A setup or start-URL failure must not leave the launched Chromium
+    // running (it would keep the Node event loop alive and orphan the window).
+    if (context) await context.close().catch(() => {});
+    await browser.close().catch(() => {});
+    throw err;
   }
-
-  // Wait until the user closes the window (or the context is disposed).
-  await waitForClose(context, browser);
-
-  const asset = assembleAsset(name, timeline);
-  await writeFlowAsset(outPath, asset);
-  return asset;
 }
 
 /** Resolve when the browser context or browser is closed by the user. */

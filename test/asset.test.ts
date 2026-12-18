@@ -165,3 +165,70 @@ test("parseFlowAsset accepts a {{param}} ref in a goto url (and a plain url)", (
     }),
   );
 });
+
+// --- fix-atomic-asset-write --------------------------------------------------
+//
+// writeFlowAsset used fs.promises.writeFile directly on the target path, which
+// truncates the previous valid asset before the new bytes land. A failed write
+// left an empty/unparseable file. The write now goes through a sibling temp
+// file + atomic rename: failures preserve the existing asset and leave no temp.
+
+test("failed writeFlowAsset preserves the previous asset and leaves no temp file", async (t) => {
+  const { chmod, readFile, readdir, stat } = await import("node:fs/promises");
+  const dir = await mkdtemp(join(tmpdir(), "flowcast-atomic-"));
+  const path = join(dir, "keep.flow.json");
+  try {
+    await writeFlowAsset(path, validAsset);
+    const before = serializeFlowAsset(validAsset);
+    const beforeStat = await stat(path);
+
+    // Make the directory read-only so creating the sibling temp file fails.
+    // Skip if permissions are not enforced (e.g. running as root).
+    await chmod(dir, 0o555);
+    const updated: FlowAsset = { ...validAsset, name: "updated" };
+    let rejected = false;
+    try {
+      await writeFlowAsset(path, updated);
+    } catch {
+      rejected = true;
+    }
+    await chmod(dir, 0o755);
+    if (!rejected) {
+      t.skip("directory permissions not enforced on this platform/user");
+      return;
+    }
+
+    // Original file is byte-for-byte unchanged and still a valid asset.
+    const raw = await readFile(path, "utf8");
+    assert.equal(raw, before);
+    const afterStat = await stat(path);
+    assert.equal(afterStat.size, beforeStat.size);
+    const back = await readFlowAsset(path);
+    assert.equal(back.name, "demo");
+
+    // No sibling temp file remained behind.
+    const entries = await readdir(dir);
+    assert.deepEqual(entries, ["keep.flow.json"]);
+  } finally {
+    await chmod(dir, 0o755).catch(() => {});
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("successful writeFlowAsset replaces the asset atomically and leaves no temp file", async () => {
+  const { readFile, readdir } = await import("node:fs/promises");
+  const dir = await mkdtemp(join(tmpdir(), "flowcast-atomic-"));
+  const path = join(dir, "swap.flow.json");
+  try {
+    await writeFlowAsset(path, validAsset);
+    const updated: FlowAsset = { ...validAsset, name: "swapped" };
+    await writeFlowAsset(path, updated);
+
+    const back = await readFlowAsset(path);
+    assert.equal(back.name, "swapped");
+    assert.equal(await readFile(path, "utf8"), serializeFlowAsset(updated));
+    assert.deepEqual(await readdir(dir), ["swap.flow.json"]);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});

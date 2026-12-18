@@ -13,7 +13,9 @@
  * a site redesign, `--heal` (m2) re-locates the element against the live DOM
  * and rewrites the bundle — recording the change in `healHistory`.
  */
-import { readFile, writeFile } from "node:fs/promises";
+import { randomBytes } from "node:crypto";
+import { open, readFile, rename, rm } from "node:fs/promises";
+import { basename, dirname, join } from "node:path";
 import { z } from "zod";
 
 /** Schema version of the on-disk `.flow.json` format. */
@@ -216,12 +218,35 @@ export function serializeFlowAsset(asset: FlowAsset): string {
   return `${JSON.stringify(validated, null, 2)}\n`;
 }
 
-/** Validate and write a FlowAsset to disk as `.flow.json`. */
+/**
+ * Validate and write a FlowAsset to disk as `.flow.json`.
+ *
+ * The JSON is written to a sibling temp file, flushed, and atomically renamed
+ * over the target. A failed write (ENOSPC, EIO, interrupted process) therefore
+ * leaves the previous valid asset untouched instead of truncating it in place.
+ */
 export async function writeFlowAsset(
   path: string,
   asset: FlowAsset,
 ): Promise<void> {
-  await writeFile(path, serializeFlowAsset(asset), "utf8");
+  const data = serializeFlowAsset(asset);
+  const tmp = join(
+    dirname(path),
+    `.${basename(path)}.${process.pid}.${randomBytes(6).toString("hex")}.tmp`,
+  );
+  let handle: Awaited<ReturnType<typeof open>> | undefined;
+  try {
+    handle = await open(tmp, "w");
+    await handle.writeFile(data, "utf8");
+    await handle.sync().catch(() => {});
+    await handle.close();
+    handle = undefined;
+    await rename(tmp, path);
+  } catch (err) {
+    if (handle) await handle.close().catch(() => {});
+    await rm(tmp, { force: true }).catch(() => {});
+    throw err;
+  }
 }
 
 /** Build a fresh, empty-but-valid asset shell for the recorder to fill. */

@@ -160,7 +160,12 @@ async function runStep(
     // literal-brace URL.
     const url = injectValue(step.url!, values);
     log(`→ ${step.id} goto ${url}`);
-    await page.goto(url, { timeout: t, waitUntil: "domcontentloaded" });
+    // Defense in depth for already-recorded assets: when the preceding
+    // interaction already navigated to the target, re-navigating would issue
+    // a duplicate request (e.g. an extra GET after a POST form submit).
+    if (page.url() !== url) {
+      await page.goto(url, { timeout: t, waitUntil: "domcontentloaded" });
+    }
     return { healed: false };
   }
 

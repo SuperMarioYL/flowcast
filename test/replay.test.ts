@@ -495,3 +495,58 @@ test("action failures name the failing step and action", async (t) => {
     server.close();
   }
 });
+
+// --- fix-record-replay-duplicate-post-navigation (replay guard) -------------
+//
+// Defense in depth for already-recorded assets that still contain a click
+// followed by a goto to the same URL: the goto branch skips page.goto when
+// page.url() already equals the substituted target, so a link-click
+// destination is requested only once and not re-fetched by the trailing goto.
+
+test("replayAsset skips a redundant goto when the click already navigated there", async (t) => {
+  if (!(await chromiumAvailable())) {
+    t.skip("Chromium not installed (run: npx playwright install chromium)");
+    return;
+  }
+  const requests: string[] = [];
+  const server = createServer((req, res) => {
+    const path = req.url ?? "/";
+    requests.push(`${req.method ?? "GET"} ${path}`);
+    res.writeHead(200, { "content-type": "text/html" });
+    if (path === "/link") {
+      res.end(`<!doctype html><html><body><a id="go" href="/dest">Go</a></body></html>`);
+    } else if (path === "/dest") {
+      res.end(`<!doctype html><html><body><span id="arrived">arrived</span></body></html>`);
+    } else {
+      res.end("not found");
+    }
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const port = (server.address() as AddressInfo).port;
+  const base = `http://127.0.0.1:${port}`;
+  try {
+    const asset: FlowAsset = {
+      version: "1",
+      name: "fixture-link-duplicate-goto",
+      params: [],
+      steps: [
+        { id: "s1", action: "goto", url: `${base}/link` },
+        { id: "s2", action: "click", target: { css: "#go" } },
+        // Already-recorded trailing goto to the same destination.
+        { id: "s3", action: "goto", url: `${base}/dest` },
+        { id: "s4", action: "extract", target: { css: "#arrived" } },
+      ],
+    };
+    const result = await replayAsset(asset, { headless: true, log: () => {} });
+    assert.equal(result.ok, true);
+    assert.equal(result.stepsRun, 4);
+    assert.equal(result.extracted.s4, "arrived");
+    assert.equal(
+      requests.filter((r) => r === "GET /dest").length,
+      1,
+      `click destination must be requested once, got: ${requests.join(", ")}`,
+    );
+  } finally {
+    server.close();
+  }
+});
