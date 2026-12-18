@@ -93,7 +93,7 @@ $ node examples/presentation-demo.mjs
 }
 ```
 
-The 60-second recording script is [docs/demo.tape](docs/demo.tape): it replays the bundled `examples/login-and-export.flow.json` and demonstrates `--heal` (it needs network access to that remote fixture and your own LLM key).
+The 60-second recording script is [docs/demo.tape](docs/demo.tape): it replays the bundled `examples/login-and-export.flow.json`, breaks the click step's selector with `examples/demo_break_selector.mjs` to show the real selector miss, then demonstrates `--heal` re-locating and writing the repair back. The recording uses a tiny deterministic local stub responder (`examples/demo_llm_stub.mjs`) instead of a real provider; with your own `FLOWCAST_LLM_API_KEY` and base URL, the same `--heal` path calls your provider. It needs network access to that remote fixture.
 
 ## Capabilities and integration
 
@@ -115,7 +115,7 @@ Healing reads `FLOWCAST_LLM_API_KEY` (or OPENAI_API_KEY), `FLOWCAST_LLM_BASE_URL
 Recording, editing, validation, replay and optional repair are implemented. Hosted scheduling, team collaboration and failure notifications remain future service directions.
 
 - Layout, authentication and business-logic changes can invalidate an asset; replay and model repair do not guarantee permanent success.
-- The demo tests local-form replay, not the recording UI or live-model repair.
+- The demo's `--heal` step uses a local stub responder rather than a live model provider, and does not test the recording UI.
 
 ![Terminal recording](assets/demo.gif) · [Recording script](docs/demo.tape)
 

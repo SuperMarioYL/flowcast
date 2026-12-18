@@ -93,7 +93,7 @@ $ node examples/presentation-demo.mjs
 }
 ```
 
-60 秒演示脚本见 [docs/demo.tape](docs/demo.tape)：它重放仓库自带的 `examples/login-and-export.flow.json`，并演示 `--heal`（需要访问该远端样例站点以及你自己的 LLM key）。
+60 秒演示脚本见 [docs/demo.tape](docs/demo.tape)：它先重放仓库自带的 `examples/login-and-export.flow.json`，再用 `examples/demo_break_selector.mjs` 破坏点击步骤的 selector，展示真实的 selector miss 报错，最后演示 `--heal` 重新定位并回写修复。录制时用极小的本地确定性 stub 应答器 `examples/demo_llm_stub.mjs` 代替真实 provider；设置你自己的 `FLOWCAST_LLM_API_KEY` 与 base URL 后，同一条 `--heal` 路径会调用你的 provider（演示还需访问该远端样例站点）。
 
 ## 能力与接入
 
@@ -115,7 +115,7 @@ $ node examples/presentation-demo.mjs
 当前包含录制、编辑、验证、重放及可选修复。托管调度、跨团队协作与失败通知属于后续服务方向。
 
 - 页面布局、认证和业务逻辑变化都可能使资产失效，重放或模型修复不保证永久成功。
-- 演示仅测试本地表单重放，没有测试录制 UI 或实际模型修复。
+- 演示中的 `--heal` 使用本地 stub 应答器，没有调用真实模型服务；也没有测试录制 UI。
 
 ![Terminal recording](assets/demo.gif) · [Recording script](docs/demo.tape)
 
