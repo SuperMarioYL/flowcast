@@ -16,12 +16,13 @@
  */
 import { createServer, type Server } from "node:http";
 import { spawn } from "node:child_process";
+import { createHash } from "node:crypto";
+import { readFile } from "node:fs/promises";
 
 import {
   parseFlowAsset,
   readFlowAsset,
   writeFlowAsset,
-  type FlowAsset,
 } from "../asset.js";
 
 export interface EditOptions {
@@ -41,6 +42,11 @@ export interface EditHandle {
   /** Resolves when the user clicks "Save & close" (or the server is stopped). */
   done: Promise<void>;
   stop: () => void;
+}
+
+/** Content hash of the on-disk asset; detects external edits between GET and POST. */
+async function fileSignature(assetPath: string): Promise<string> {
+  return createHash("sha256").update(await readFile(assetPath)).digest("hex");
 }
 
 /** Best-effort open of the default browser; silent if it fails. */
@@ -72,8 +78,13 @@ export async function startEditor(
   const log = opts.log ?? ((l: string) => console.log(l));
   const host = opts.host ?? "127.0.0.1";
 
-  // Validate up front so we fail fast on a bad asset.
-  let current: FlowAsset = await readFlowAsset(assetPath);
+  // Validate up front so we fail fast on a bad asset. `servedSignature` is the
+  // content hash of the snapshot the editor most recently loaded/served; a
+  // POST rejects with 409 when the on-disk file no longer matches it (e.g.
+  // another process wrote the asset, such as `replay --heal`, while the page
+  // was open), preventing a stale save from clobbering the external edit.
+  await readFlowAsset(assetPath);
+  let servedSignature = await fileSignature(assetPath);
 
   let resolveDone!: () => void;
   const done = new Promise<void>((r) => (resolveDone = r));
@@ -134,15 +145,42 @@ export async function startEditor(
         return;
       }
       if (req.method === "GET" && url === "/api/asset") {
+        // Reload reads the asset from disk again so external changes (like a
+        // `replay --heal` writeback or a hand edit) are shown instead of the
+        // startup snapshot. Invalid/unreadable disk content errors out without
+        // writing anything.
+        const fresh = await readFlowAsset(assetPath);
+        servedSignature = await fileSignature(assetPath);
         res.writeHead(200, { "content-type": "application/json" });
-        res.end(JSON.stringify({ path: assetPath, asset: current }));
+        res.end(JSON.stringify({ path: assetPath, asset: fresh }));
         return;
       }
       if (req.method === "POST" && url === "/api/asset") {
         const body = await readBody(req);
         const incoming = parseFlowAsset(JSON.parse(body));
+        // Reject a save based on a stale snapshot rather than overwriting an
+        // external edit. The editor's Reload from disk re-reads the file and
+        // refreshes servedSignature, so a reload-then-save still succeeds.
+        let onDiskSignature: string | null = null;
+        try {
+          onDiskSignature = await fileSignature(assetPath);
+        } catch {
+          onDiskSignature = null;
+        }
+        if (onDiskSignature !== servedSignature) {
+          res.writeHead(409, { "content-type": "application/json" });
+          res.end(
+            JSON.stringify({
+              ok: false,
+              error:
+                "Stale edit: the asset changed on disk since it was loaded. " +
+                'Click "Reload from disk" and re-apply your changes.',
+            }),
+          );
+          return;
+        }
         await writeFlowAsset(assetPath, incoming);
-        current = incoming;
+        servedSignature = await fileSignature(assetPath);
         log(`Saved ${incoming.steps.length} step(s) to ${assetPath}.`);
         res.writeHead(200, { "content-type": "application/json" });
         res.end(JSON.stringify({ ok: true }));
@@ -402,13 +440,31 @@ function parameterize(i) {
   const key = prompt("Parameter key for this value:", suggested);
   if (!key) return;
   if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(key)) { setStatus("Invalid key: "+key, "err"); return; }
-  if (!asset.params.some((p) => p.key === key)) {
-    asset.params.push({ key, default: step.value || step.url || "", required: true, description: "" });
+  if (step.action === "goto") {
+    // A bare "{{key}}" is not a valid URL (StepSchema uses z.string().url()),
+    // so keep the url a valid template: replace only the hostname, preserving
+    // scheme, port, path, query and hash. The auto-created param defaults to
+    // the previous host. An unparseable url is left unchanged rather than
+    // writing a schema-invalid value.
+    let parsed;
+    try { parsed = new URL(step.url || ""); } catch {
+      setStatus("Cannot parameterize an invalid URL", "err");
+      return;
+    }
+    if (!parsed.hostname) { setStatus("Cannot parameterize a URL without a host", "err"); return; }
+    const previousHost = parsed.hostname;
+    if (!asset.params.some((p) => p.key === key)) {
+      asset.params.push({ key, default: previousHost, required: true, description: "" });
+    }
+    const userinfo = parsed.username ? parsed.username + (parsed.password ? ":" + parsed.password : "") + "@" : "";
+    step.url = parsed.protocol + "//" + userinfo + "{{" + key + "}}" +
+      (parsed.port ? ":" + parsed.port : "") + parsed.pathname + parsed.search + parsed.hash;
+  } else {
+    if (!asset.params.some((p) => p.key === key)) {
+      asset.params.push({ key, default: step.value || "", required: true, description: "" });
+    }
+    step.value = "{{" + key + "}}";
   }
-  // goto steps carry the parameterizable value in step.url, every other action
-  // in step.value — write the ref where replay will substitute it.
-  if (step.action === "goto") step.url = "{{" + key + "}}";
-  else step.value = "{{" + key + "}}";
   renderParams(); renderSteps();
 }
 
@@ -416,8 +472,10 @@ function collect() {
   asset.name = $("name").value.trim();
   asset.description = $("description").value.trim() || undefined;
   asset.params = (asset.params || []).filter((p) => p.key)
-    .map((p) => ({ key:p.key, default:p.default||undefined, required:!!p.required,
-                   description:p.description||undefined }));
+    .map((p) => ({ key:p.key,
+                   default:p.default === undefined ? undefined : p.default,
+                   required:!!p.required,
+                   description:p.description === undefined ? undefined : p.description }));
   return asset;
 }
 

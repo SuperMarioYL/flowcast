@@ -304,7 +304,21 @@ export function parseHealChoice(reply: string, max: number): HealChoice | null {
   for (const candidate of balancedObjects(body)) {
     try {
       const obj = JSON.parse(candidate) as { index?: unknown; reason?: unknown };
-      const index = typeof obj.index === "number" ? obj.index : Number(obj.index);
+      // Accept a real JSON number or a plain non-negative integer string — NOT
+      // values Number() coerces to 0/1 (null, booleans, arrays, objects, "" or
+      // whitespace). A malformed reply like {"index": null} used to select
+      // candidate 0 and report a successful heal.
+      let index: number;
+      if (typeof obj.index === "number") {
+        index = obj.index;
+      } else if (
+        typeof obj.index === "string" &&
+        /^\s*\d+\s*$/.test(obj.index)
+      ) {
+        index = Number(obj.index);
+      } else {
+        continue;
+      }
       if (!Number.isInteger(index) || index < 0 || index >= max) continue;
       return {
         index,

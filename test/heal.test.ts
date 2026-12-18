@@ -269,7 +269,7 @@ test("snapshotCandidates includes non-interactive targets for extract steps", as
 
 test("heal for an extract step picks the result node, not an unrelated input", async (t) => {
   if (!(await chromiumAvailable())) {
-    t.skip("Chromium not installed (run: npx playwright install chromium)");
+    t.skip("Chromium not installed");
     return;
   }
   const { chromium } = await import("playwright");
@@ -288,6 +288,95 @@ test("heal for an extract step picks the result node, not an unrelated input", a
     assert.equal(fresh?.css, "#result");
     assert.equal(await page.locator(fresh!.css!).textContent(), "Hello, Lin");
     assert.equal(step.healHistory?.length, 1);
+  } finally {
+    await browser.close();
+  }
+});
+
+// --- fix-heal-parse-null-index -----------------------------------------------
+//
+// parseHealChoice used `Number(obj.index)`, which coerces null, "", false,
+// true, [] and objects to 0/1 — so a malformed LLM reply like {"index": null}
+// selected candidate 0, appended healHistory and reported a successful heal.
+// Only a real JSON number or a plain non-negative integer string is accepted.
+
+test("parseHealChoice rejects null/boolean/empty/array/object indices", () => {
+  for (const bad of [
+    '{"index": null}',
+    '{"index": ""}',
+    '{"index": "   "}',
+    '{"index": false}',
+    '{"index": true}',
+    '{"index": []}',
+    '{"index": {}}',
+  ]) {
+    assert.equal(parseHealChoice(bad, 5), null, `expected null for ${bad}`);
+  }
+  assert.deepEqual(parseHealChoice('{"index": 1}', 5), {
+    index: 1,
+    reason: undefined,
+  });
+  assert.deepEqual(parseHealChoice('{"index": "1"}', 5), {
+    index: 1,
+    reason: undefined,
+  });
+  assert.equal(parseHealChoice('{"index": 9}', 5), null);
+  assert.equal(parseHealChoice('{"index": "x"}', 5), null);
+});
+
+test("createHealHook rejects a null model index without writing healHistory", async (t) => {
+  if (!(await chromiumAvailable())) {
+    t.skip("Chromium not installed");
+    return;
+  }
+  const { chromium } = await import("playwright");
+  const browser = await chromium.launch({ headless: true });
+  try {
+    const page = await browser.newPage();
+    await page.setContent(
+      '<!doctype html><html><body><input id="q" placeholder="query" /><button id="go">Go</button></body></html>',
+    );
+    const failed: SelectorBundle = { css: "#old", role: "button", name: "Old" };
+    const step: Step = { id: "s1", action: "click", target: failed, label: "click old" };
+    const logs: string[] = [];
+    const hook = createHealHook({
+      chat: async () => '{"index": null, "reason": "no clear match"}',
+      log: (l) => logs.push(l),
+    });
+    const fresh = await hook.heal(page, step, failed);
+    assert.equal(fresh, null, "a null index must not select a candidate");
+    assert.equal(step.healHistory, undefined, "no healHistory entry on a rejected reply");
+    assert.ok(!logs.join("\n").includes("healed"), "must not log a successful heal");
+    assert.ok(logs.some((l) => /no usable choice/.test(l)));
+  } finally {
+    await browser.close();
+  }
+});
+
+test("createHealHook still heals candidates[1] for a valid index", async (t) => {
+  if (!(await chromiumAvailable())) {
+    t.skip("Chromium not installed");
+    return;
+  }
+  const { chromium } = await import("playwright");
+  const browser = await chromium.launch({ headless: true });
+  try {
+    const page = await browser.newPage();
+    await page.setContent(
+      '<!doctype html><html><body><input id="q" placeholder="query" /><button id="go">Go</button></body></html>',
+    );
+    const failed: SelectorBundle = { css: "#old", role: "button", name: "Old" };
+    const step: Step = { id: "s1", action: "click", target: failed, label: "click old" };
+    const logs: string[] = [];
+    const hook = createHealHook({
+      chat: async () => '{"index": 1, "reason": "the button"}',
+      log: (l) => logs.push(l),
+    });
+    const fresh = await hook.heal(page, step, failed);
+    assert.ok(fresh, "a valid index must heal");
+    assert.equal(fresh?.css, "#go");
+    assert.equal(step.healHistory?.length, 1);
+    assert.ok(logs.join("\n").includes("healed"));
   } finally {
     await browser.close();
   }
